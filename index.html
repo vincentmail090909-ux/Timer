@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>CoC Builder Potion Timer (Sound Notifications!)</title>
+  <style>
+    :root {
+      --bg: #0f0f1a;
+      --card: #1a1a2e;
+      --accent: #00ff9d;
+      --text: #e0e0e0;
+      --urgent: #ff3366;
+    }
+    body {
+      font-family: 'Segoe UI', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      margin: 0;
+      padding: 20px;
+    }
+    h1 {
+      text-align: center;
+      color: var(--accent);
+      text-shadow: 0 0 10px var(--accent);
+    }
+    .container { max-width: 800px; margin: 0 auto; }
+    .input-area {
+      background: var(--card);
+      padding: 20px;
+      border-radius: 15px;
+      margin-bottom: 20px;
+      box-shadow: 0 10px 30px rgba(0, 255, 157, 0.1);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      justify-content: center;
+    }
+    input, button {
+      padding: 14px;
+      border: none;
+      border-radius: 10px;
+      font-size: 16px;
+    }
+    input[type="text"], input[type="number"] {
+      background: #16213e;
+      color: white;
+      width: 100px;
+    }
+    button {
+      background: var(--accent);
+      color: black;
+      font-weight: bold;
+      cursor: pointer;
+      transition: all 0.3s;
+    }
+    button:hover {
+      background: #00cc7a;
+      transform: scale(1.05);
+    }
+    .sound-toggle {
+      background: #ffaa00;
+      font-size: 14px;
+      padding: 10px 14px;
+    }
+    .sound-toggle.active {
+      background: var(--accent);
+    }
+    .timers { display: grid; gap: 15px; }
+    .timer-card {
+      background: var(--card);
+      padding: 20px;
+      border-radius: 15px;
+      position: relative;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.3);
+    }
+    .delete {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      background: #ff3366;
+      color: white;
+      border: none;
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      font-size: 20px;
+      cursor: pointer;
+    }
+    .delete:hover { background: #ff0000; transform: scale(1.1); }
+    .building-name {
+      font-size: 1.4em;
+      margin: 0 40px 10px 0;
+      color: var(--accent);
+      font-weight: bold;
+    }
+    .time-display {
+      font-size: 2.2em;
+      font-weight: bold;
+      color: var(--accent);
+      margin: 8px 0;
+      text-shadow: 0 0 10px rgba(0, 255, 157, 0.4);
+    }
+    .potion-time { transition: color 0.5s; }
+    .urgent .potion-time { animation: pulse 1.5s infinite; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.7; } }
+    .label { color: #88ffcc; font-size: 0.9em; margin-top: 10px; }
+    .original { opacity: 0.6; font-size: 1.1em !important; }
+    .finish-time { font-size: 0.85em; color: #aaa; margin-top: 8px; }
+    .finished { background: #228822 !important; box-shadow: 0 0 20px #00ff00; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>⚒️ CoC Builder Potion Timer 🔊</h1>
+    
+    <div class="input-area">
+      <input type="text" id="name" placeholder="Building Name" />
+      <input type="number" id="days" min="0" placeholder="Days" />
+      <input type="number" id="hours" min="0" max="23" placeholder="Hours" />
+      <input type="number" id="mins" min="0" max="59" placeholder="Mins" />
+      <button onclick="addTimer()">Add Upgrade</button>
+      <button class="sound-toggle active" id="soundToggle" onclick="toggleSound()">🔊 Sound ON</button>
+    </div>
+
+    <div id="timers-list" class="timers"></div>
+  </div>
+
+  <script>
+    const timers = [];
+    let soundEnabled = true;
+    let audioContext = null;
+
+    // Initialize Web Audio API for generated beep
+    function initAudio() {
+      try {
+        audioContext = new (window.AudioContext || window.webkitAudioContext)();
+      } catch (e) {
+        console.warn('AudioContext not supported');
+      }
+    }
+
+    // Play beep sound using Web Audio API (no file needed!)
+    function playBeep() {
+      if (!soundEnabled || !audioContext) return;
+
+      try {
+        const oscillator = audioContext.createOscillator();
+        const gainNode = audioContext.createGain();
+
+        oscillator.connect(gainNode);
+        gainNode.connect(audioContext.destination);
+
+        oscillator.frequency.value = 800; // Beep frequency (Hz)
+        oscillator.type = 'sine';
+
+        gainNode.gain.setValueAtTime(0.3, audioContext.currentTime);
+        gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.2);
+
+        oscillator.start(audioContext.currentTime);
+        oscillator.stop(audioContext.currentTime + 0.2);
+      } catch (e) {
+        console.warn('Failed to play beep');
+      }
+    }
+
+    function toggleSound() {
+      soundEnabled = !soundEnabled;
+      const btn = document.getElementById('soundToggle');
+      btn.textContent = soundEnabled ? '🔊 Sound ON' : '🔇 Sound OFF';
+      btn.classList.toggle('active', soundEnabled);
+    }
+
+    function addTimer() {
+      const name = document.getElementById('name').value.trim() || 'Upgrade';
+      const days = parseInt(document.getElementById('days').value) || 0;
+      const hours = parseInt(document.getElementById('hours').value) || 0;
+      const mins = parseInt(document.getElementById('mins').value) || 0;
+
+      const totalMinutes = days * 1440 + hours * 60 + mins;
+      if (totalMinutes === 0) {
+        alert("Enter at least 1 minute!");
+        return;
+      }
+
+      const endTime = Date.now() + totalMinutes * 60 * 1000;
+      const potionEndTime = Date.now() + (totalMinutes / 10) * 60 * 1000;
+
+      const timer = {
+        id: Date.now(),
+        name,
+        endTime,
+        potionEndTime,
+        totalMinutes,
+        hasNotified: false
+      };
+
+      timers.push(timer);
+      createTimerCard(timer);
+      clearInputs();
+    }
+
+    function clearInputs() {
+      document.getElementById('name').value = '';
+      document.getElementById('days').value = '';
+      document.getElementById('hours').value = '';
+      document.getElementById('mins').value = '';
+      document.getElementById('name').focus();
+    }
+
+    function createTimerCard(timer) {
+      const container = document.getElementById('timers-list');
+      const card = document.createElement('div');
+      card.className = 'timer-card';
+      card.id = `timer-${timer.id}`;
+      card.innerHTML = `
+        <button class="delete" onclick="deleteTimer(${timer.id})">×</button>
+        <div class="building-name">${timer.name}</div>
+        <div class="label">Without Potion:</div>
+        <div class="time-display original" id="orig-${timer.id}">Calculating...</div>
+        <div class="label">With Builder Potion (10x):</div>
+        <div class="time-display potion-time" id="potion-${timer.id}">Calculating...</div>
+        <div class="finish-time" id="finish-${timer.id}">Finishing...</div>
+      `;
+      container.insertBefore(card, container.firstChild);
+    }
+
+    function deleteTimer(id) {
+      const index = timers.findIndex(t => t.id === id);
+      if (index > -1) {
+        timers.splice(index, 1);
+        document.getElementById(`timer-${id}`)?.remove();
+      }
+    }
+
+    function formatTime(ms) {
+      if (ms <= 0) return "Finished! 🎉";
+      const days = Math.floor(ms / 86400000);
+      const hours = Math.floor((ms % 86400000) / 3600000);
+      const mins = Math.floor((ms % 3600000) / 60000);
+      const secs = Math.floor((ms % 60000) / 1000);
+      return `${days ? days + 'd ' : ''}${hours ? hours + 'h ' : ''}${mins ? mins + 'm ' : ''}${secs}s`.trim();
+    }
+
+    function updateTimers() {
+      const now = Date.now();
+      let needsSort = false;
+
+      timers.forEach(timer => {
+        const remaining = timer.endTime - now;
+        const potionRemaining = timer.potionEndTime - now;
+
+        const origEl = document.getElementById(`orig-${timer.id}`);
+        const potionEl = document.getElementById(`potion-${timer.id}`);
+        const finishEl = document.getElementById(`finish-${timer.id}`);
+        const card = document.getElementById(`timer-${timer.id}`);
+
+        if (origEl) origEl.textContent = formatTime(remaining);
+        if (potionEl) potionEl.textContent = formatTime(potionRemaining);
+        if (finishEl) {
+          finishEl.textContent = `Finishes: ${new Date(timer.potionEndTime).toLocaleString()}`;
+        }
+
+        // Urgent pulse <10 min
+        if (card) {
+          if (potionRemaining > 0 && potionRemaining < 600000) {
+            card.classList.add('urgent');
+          } else {
+            card.classList.remove('urgent');
+          }
+
+          // FINISHED! 🎉 Play sound + highlight
+          if (potionRemaining <= 0 && !timer.hasNotified) {
+            timer.hasNotified = true;
+            card.classList.add('finished');
+            playBeep();
+            playBeep(); // Double beep for attention!
+          }
+        }
+      });
+
+      // Smooth sort by soonest potion finish
+      const container = document.getElementById('timers-list');
+      const cards = Array.from(container.children);
+      cards.sort((a, b) => {
+        const idA = parseInt(a.id.split('-')[1]);
+        const idB = parseInt(b.id.split('-')[1]);
+        const tA = timers.find(t => t.id === idA);
+        const tB = timers.find(t => t.id === idB);
+        return (tA?.potionEndTime || 0) - (tB?.potionEndTime || 0);
+      });
+      cards.forEach(card => container.appendChild(card));
+    }
+
+    // Initialize audio on first user interaction (browser policy)
+    document.addEventListener('click', initAudio, { once: true });
+
+    // Update every second
+    setInterval(updateTimers, 1000);
+    updateTimers();
+  </script>
+</body>
+</html>
